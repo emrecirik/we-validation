@@ -1,0 +1,18 @@
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/
+*.nupkg
+*.snupkg
+coverage*.xml
+
+# AI assistant config and internal notes
+CLAUDE.md
+**/CLAUDE.md
+.claude/
+Docs/internal/
