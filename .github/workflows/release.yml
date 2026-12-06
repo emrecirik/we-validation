@@ -1,0 +1,79 @@
+name: Release
+
+# Publishes We.Validation to nuget.org and cuts the matching GitHub release when a v* tag is pushed.
+#
+# Needs the NUGET_API_KEY repository secret (nuget.org → API keys, scoped to push We.Validation).
+# Both halves are idempotent: --skip-duplicate makes re-pushing a published version a no-op, and an
+# existing GitHub release is left alone.
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # required to create the GitHub release
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+          global-json-file: global.json
+
+      # The tag must match <Version> in Directory.Build.props, so the package and the release agree.
+      - name: Verify the tag matches the version
+        id: version
+        run: |
+          VERSION=$(dotnet msbuild src/We.Validation/We.Validation.csproj -getProperty:Version)
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "tag=$TAG version=$VERSION"
+          test "$TAG" = "$VERSION" || { echo "::error::Tag $GITHUB_REF_NAME does not match <Version> $VERSION"; exit 1; }
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: dotnet build -c Release
+
+      - name: Test
+        run: dotnet test -c Release --no-build
+
+      - name: Pack
+        run: dotnet pack -c Release --no-build -o artifacts
+
+      # Fails the release when CHANGELOG.md has no "## <version>" section, or the section is empty.
+      - name: Build the release notes from the changelog
+        run: |
+          VERSION="${{ steps.version.outputs.value }}"
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if (index($0, "## " v " ") == 1 || $0 == "## " v || index($0, "## [" v "]") == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no notes for $VERSION"
+            exit 1
+          fi
+          cat >> "$RUNNER_TEMP/notes.md" <<'FOOTER'
+
+          ---
+
+          **Install:** `dotnet add package We.Validation`
+          FOOTER
+
+      - name: Push to nuget.org
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::A GitHub release for $TAG already exists — skipping."
+            exit 0
+          fi
+          gh release create "$TAG" artifacts/* \
+            --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --verify-tag

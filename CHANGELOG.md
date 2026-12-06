@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## 0.1.0 — 2026-12-06
+
+### Added
+
+- `Validator<T>` with `RuleFor`, `RuleForEach`, `When` / `Unless` blocks, `Include` and a
+  validator-wide `RuleLevelCascadeMode`; `InlineValidator<T>` for rules declared from outside.
+- Built-in rules: `NotNull`, `Null`, `NotEmpty`, `Empty`, `Equal`, `NotEqual`, `Length`,
+  `MinimumLength`, `MaximumLength`, `Matches`, `EmailAddress`, `GreaterThan`,
+  `GreaterThanOrEqualTo`, `LessThan`, `LessThanOrEqualTo`, `InclusiveBetween`, `ExclusiveBetween`,
+  `PrecisionScale` (decimal and decimal?), `IsInEnum` (including `[Flags]`), `Must`, `MustAsync`,
+  `SetValidator` and `ChildRules`.
+- Modifiers: `WithMessage` (with `{PropertyName}`, `{PropertyValue}`, `{MaxLength}`,
+  `{ComparisonValue}` … placeholders), `WithErrorCode`, `WithName`, per-rule `When` / `Unless`,
+  `Cascade` and `OmitAttemptedValue` for secrets.
+- Property paths for nested objects and collections: `Customer.Code`, `Lines[2].Quantity`. A
+  `null` nested object or collection is skipped, not a `NullReferenceException`.
+- Asynchronous rules through `ValidateAsync`; `Validate` throws `InvalidOperationException` when a
+  validator (or a nested or included one) has an asynchronous rule.
+- English and Turkish default messages, picked from `CultureInfo.CurrentUICulture`; replace them
+  with `ValidatorOptions.Global.LanguageManager` and the display names with
+  `ValidatorOptions.Global.DisplayNameResolver`.
+- `services.AddWeValidation(assemblies)` and `services.AddValidatorsFromAssemblyContaining<T>()`
+  register every validator as `IValidator<T>` (scoped by default).
+- Targets .NET 8 and .NET 10; the only dependency is
+  `Microsoft.Extensions.DependencyInjection.Abstractions`.
