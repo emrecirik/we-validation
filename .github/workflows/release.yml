@@ -2,7 +2,11 @@ name: Release
 
 # Publishes We.Validation to nuget.org and cuts the matching GitHub release when a v* tag is pushed.
 #
-# Needs the NUGET_API_KEY repository secret (nuget.org → API keys, scoped to push We.Validation).
+# Authentication is nuget.org Trusted Publishing (OIDC): no long-lived API key is stored. One-off setup on
+# nuget.org → your profile → Trusted Publishing: owner `emrecirik`, repository `we-validation`, workflow `release.yml`
+# (scope: push new packages and versions). The nuget.org profile name goes in the repository VARIABLE
+# `NUGET_USER` (Settings → Secrets and variables → Actions → Variables).
+#
 # Both halves are idempotent: --skip-duplicate makes re-pushing a published version a no-op, and an
 # existing GitHub release is left alone.
 
@@ -15,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # required to create the GitHub release
+      id-token: write # required for nuget.org Trusted Publishing (OIDC)
     steps:
       - uses: actions/checkout@v5
 
@@ -61,8 +66,15 @@ jobs:
           **Install:** `dotnet add package We.Validation`
           FOOTER
 
+      # Short-lived (1 h) API key from nuget.org in exchange for the GitHub OIDC token; requested right before the push.
+      - name: NuGet login (Trusted Publishing)
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       - name: Push to nuget.org
-        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Create the GitHub release
         env:
