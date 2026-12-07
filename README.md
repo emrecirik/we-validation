@@ -1,7 +1,7 @@
 # We.Validation
 
-[![NuGet version](https://img.shields.io/nuget/v/We.Validation.svg)](https://www.nuget.org/packages/We.Validation)
-[![NuGet downloads](https://img.shields.io/nuget/dt/We.Validation.svg)](https://www.nuget.org/packages/We.Validation)
+[![NuGet version](https://img.shields.io/nuget/v/WeValidation.svg)](https://www.nuget.org/packages/WeValidation)
+[![NuGet downloads](https://img.shields.io/nuget/dt/WeValidation.svg)](https://www.nuget.org/packages/WeValidation)
 [![CI](https://github.com/emrecirik/we-validation/actions/workflows/ci.yml/badge.svg)](https://github.com/emrecirik/we-validation/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET 8 | 10](https://img.shields.io/badge/.NET-8%20%C2%B7%2010-512bd4.svg)](https://dotnet.microsoft.com)
@@ -32,7 +32,7 @@ the API; [the differences](#migrating-from-fluentvalidation) fit in one table.
 ## Install
 
 ```bash
-dotnet add package We.Validation
+dotnet add package WeValidation
 ```
 
 ## Quick start

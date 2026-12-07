@@ -7,8 +7,8 @@ name: Release
 # (scope: push new packages and versions). The nuget.org profile name goes in the repository VARIABLE
 # `NUGET_USER` (Settings → Secrets and variables → Actions → Variables).
 #
-# Both halves are idempotent: --skip-duplicate makes re-pushing a published version a no-op, and an
-# existing GitHub release is left alone.
+# A push nuget.org rejects (e.g. the version already exists) FAILS the job on purpose — `--skip-duplicate` is not used,
+# because it once hid a rejected first release. Re-running a published tag therefore fails at the push step.
 
 on:
   push:
@@ -63,7 +63,7 @@ jobs:
 
           ---
 
-          **Install:** `dotnet add package We.Validation`
+          **Install:** `dotnet add package WeValidation`
           FOOTER
 
       # Short-lived (1 h) API key from nuget.org in exchange for the GitHub OIDC token; requested right before the push.
