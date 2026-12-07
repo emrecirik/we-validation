@@ -5,7 +5,7 @@
     <RootNamespace>We.Validation</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
-    <PackageId>We.Validation</PackageId>
+    <PackageId>WeValidation</PackageId>
     <Description>Free, open-source, strongly-typed fluent validation for .NET: expression-based rules, nested and collection paths, async rules, English and Turkish messages, DI registration. MIT.</Description>
     <PackageTags>validation;validator;fluent;rules;turkish;dotnet</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
