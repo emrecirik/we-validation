@@ -77,6 +77,10 @@ public sealed class LanguageManager : ILanguageManager
         ["IsInEnum"] = "'{PropertyName}' has a range of values which does not include '{PropertyValue}'.",
         ["Must"] = "The specified condition was not met for '{PropertyName}'.",
         ["MustAsync"] = "The specified condition was not met for '{PropertyName}'.",
+        ["CreditCard"] = "'{PropertyName}' is not a valid credit card number.",
+        ["Iban"] = "'{PropertyName}' is not a valid IBAN.",
+        ["TurkishIdentityNumber"] = "'{PropertyName}' is not a valid Turkish identity number.",
+        ["TurkishTaxNumber"] = "'{PropertyName}' is not a valid Turkish tax number.",
     };
 
     private static readonly Dictionary<string, string> Turkish = new(StringComparer.Ordinal)
@@ -102,6 +106,10 @@ public sealed class LanguageManager : ILanguageManager
         ["IsInEnum"] = "'{PropertyName}' için '{PropertyValue}' geçerli bir değer değil.",
         ["Must"] = "'{PropertyName}' için belirtilen koşul sağlanmadı.",
         ["MustAsync"] = "'{PropertyName}' için belirtilen koşul sağlanmadı.",
+        ["CreditCard"] = "'{PropertyName}' geçerli bir kredi kartı numarası değil.",
+        ["Iban"] = "'{PropertyName}' geçerli bir IBAN değil.",
+        ["TurkishIdentityNumber"] = "'{PropertyName}' geçerli bir T.C. kimlik numarası değil.",
+        ["TurkishTaxNumber"] = "'{PropertyName}' geçerli bir vergi kimlik numarası değil.",
     };
 
     /// <inheritdoc />

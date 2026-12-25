@@ -24,7 +24,11 @@ public sealed class ValidationResult
 /// <param name="ErrorMessage">The formatted error message.</param>
 /// <param name="ErrorCode">The error code; the rule name (e.g. <c>NotEmpty</c>) unless overridden.</param>
 /// <param name="AttemptedValue">The invalid value; <see langword="null"/> when the rule uses <c>OmitAttemptedValue()</c>.</param>
-public sealed record ValidationFailure(string PropertyName, string ErrorMessage, string ErrorCode, object? AttemptedValue);
+public sealed record ValidationFailure(string PropertyName, string ErrorMessage, string ErrorCode, object? AttemptedValue)
+{
+    /// <summary>How serious the failure is; <see cref="Severity.Error"/> unless the rule uses <c>WithSeverity</c>.</summary>
+    public Severity Severity { get; init; } = Severity.Error;
+}
 
 /// <summary>Thrown by <see cref="ValidatorExtensions.ValidateAndThrowAsync{T}"/> when validation fails.</summary>
 public sealed class ValidationException : Exception
@@ -63,4 +67,19 @@ public sealed class ValidationContext<T>
     /// <param name="name">The placeholder name, without braces.</param>
     /// <param name="value">The value.</param>
     public void AppendArgument(string name, object? value) => Arguments[name] = value;
+
+    /// <summary>Adds a failure for the property being checked. The message is used as is; the error code is the rule name unless overridden.</summary>
+    /// <param name="errorMessage">The error message.</param>
+    public void AddFailure(string errorMessage) => AddFailure("", errorMessage);
+
+    /// <summary>Adds a failure for a member of the property being checked, e.g. <c>Quantity</c> gives <c>Lines[2].Quantity</c>.</summary>
+    /// <param name="propertyName">The member name relative to the current property; empty for the property itself.</param>
+    /// <param name="errorMessage">The error message.</param>
+    public void AddFailure(string propertyName, string errorMessage)
+    {
+        ArgumentNullException.ThrowIfNull(propertyName);
+        ArgumentNullException.ThrowIfNull(errorMessage);
+        // The rule fills in the error code, attempted value and severity after the check returns.
+        Failures.Add(new ValidationFailure(Internal.ExpressionPath.Combine(PropertyPath, propertyName), errorMessage, "", null));
+    }
 }

@@ -43,6 +43,19 @@ public enum CascadeMode
     Stop,
 }
 
+/// <summary>How serious a failure is. Every failure makes the result invalid; the severity lets callers treat warnings differently.</summary>
+public enum Severity
+{
+    /// <summary>An error (the default).</summary>
+    Error,
+
+    /// <summary>A warning.</summary>
+    Warning,
+
+    /// <summary>Information.</summary>
+    Info,
+}
+
 /// <summary>A single check on a property value. Implement it to write a reusable custom rule.</summary>
 /// <typeparam name="T">The validated (root) type.</typeparam>
 /// <typeparam name="TProperty">The property type.</typeparam>

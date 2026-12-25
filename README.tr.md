@@ -18,7 +18,10 @@ API'yi de biliyorsunuz; [farklar](#fluentvalidationdan-geçiş) tek bir tabloya 
 ## Özellikler
 
 - `RuleFor(x => x.Customer.Code)` / `RuleForEach(x => x.Lines)`, noktalı ve indeksli yollarla
-- 20'den fazla hazır kural; `decimal(18,2)` kolonları için `PrecisionScale`, `[Flags]` destekli `IsInEnum`
+- 25'ten fazla hazır kural; `decimal(18,2)` kolonları için `PrecisionScale`, `[Flags]` destekli `IsInEnum`
+- **Türkiye'ye özel kurallar hazır:** `TurkishIdentityNumber()` (T.C. kimlik no), `TurkishTaxNumber()` (VKN) ve
+  `Iban()` yalnız uzunluğa değil resmi kontrol hanelerine bakar
+- `Custom(...)` tek kuraldan birden çok hata bildirir; `WithSeverity(...)` uyarı ve bilgi seviyesi verir
 - İç içe doğrulayıcılar (`SetValidator`) ve satır içi kurallar (`ChildRules`); `null` alt nesne ya da
   koleksiyon atlanır, asla `NullReferenceException` olmaz
 - Kural başına ve kural bloğu için `When` / `Unless`, `Include`, cascade modları
@@ -168,15 +171,22 @@ Her kuralın hata kodu kendi adıdır. Kuralların çoğu `null` değeri geçerl
 | `InclusiveBetween(from, to)` / `ExclusiveBetween(from, to)` | aralık dışında | `{From}` `{To}` | geçer |
 | `PrecisionScale(precision, scale, ignoreTrailingZeros)` | `decimal(precision, scale)` kolonuna sığmayacak kadar basamak/ondalık | `{ExpectedPrecision}` `{ExpectedScale}` `{Digits}` `{ActualScale}` | geçer |
 | `IsInEnum()` | tanımlı bir üye değil (`[Flags]` için: üyelerin birleşimi değil) | | geçer |
+| `CreditCard()` | Luhn kontrolünü geçen 13–19 hane değil (boşluk ve tire yok sayılır) | | geçer |
+| `Iban()` | ISO 13616 mod-97 kontrolü tutmuyor; `TR` IBAN'ları 26 karakter olmalı (boşluklar yok sayılır) | | geçer |
+| `TurkishIdentityNumber()` | 1–9 ile başlayan, kontrol haneleri doğru 11 haneli T.C. kimlik no değil | | geçer |
+| `TurkishTaxNumber()` | kontrol hanesi doğru 10 haneli VKN değil | | geçer |
 | `Must(v => …)` / `Must((x, v) => …)` | koşul `false` döner | | size kalmış |
 | `MustAsync((v, ct) => …)` / `MustAsync((x, v, ct) => …)` | asenkron koşul `false` döner | | size kalmış |
 | `SetValidator(validator)` / `ChildRules(v => …)` | iç doğrulayıcı hata verir (yollar önek alır) | | atlanır |
+| `Custom((v, context) => …)` | eylem `context.AddFailure(…)` çağırır (istediği kadar) | | size kalmış |
 
 Her mesajda ayrıca `{PropertyName}` (görünen ad), `{PropertyValue}` ve `{PropertyPath}` kullanılabilir.
 
 Değiştiriciler: `WithMessage("…")`, `WithErrorCode("…")`, `WithName("…")`, `When(x => …)` /
 `Unless(x => …)` (kuralda kendilerinden önceki tüm kontrollere uygulanır), `RuleFor`'dan hemen sonra
-`Cascade(CascadeMode.Stop)` ve `OmitAttemptedValue()`.
+`Cascade(CascadeMode.Stop)`, `OmitAttemptedValue()`, `WithSeverity(Severity.Warning)` (son kontrol için;
+`ValidationFailure.Severity` varsayılan olarak `Error`'dır ve her hata sonucu yine geçersiz yapar) ve
+`OverridePropertyName("…")` (kuralın tamamı için bildirilen yol, örn. form alanı adı).
 
 ## Özel kurallar
 
@@ -197,6 +207,17 @@ Kendi mesaj anahtarı ve yer tutucuları olan bir kural için `IPropertyValidato
 (ya da `IAsyncPropertyValidator<T, TProperty>`) arayüzünü uygulayıp `rule.SetValidator(new KuralIm())`
 ile ekleyin; `Name` hem hata kodu hem mesaj anahtarıdır, `context.AppendArgument("Ad", değer)` ise
 `{Ad}` yer tutucusunu doldurur.
+
+Birden çok hata bildiren kontroller için `Custom` kullanın; `AddFailure("Quantity", "…")` geçerli
+özelliğin bir alt üyesi için hata bildirir (`Lines[2].Quantity`):
+
+```csharp
+RuleForEach(x => x.Lines).Custom((line, context) =>
+{
+    if (line.Quantity <= 0) context.AddFailure("Quantity", "Miktar pozitif olmalıdır.");
+    if (line.UnitPrice < 0) context.AddFailure("UnitPrice", "Birim fiyat negatif olamaz.");
+});
+```
 
 ## Yerelleştirme
 
@@ -238,10 +259,12 @@ assembly'yi iki kez taramak yeni kayıt eklemez.
 | Asenkron kural varken `Validate` | `AsyncValidatorInvokedSynchronouslyException` fırlatır | `InvalidOperationException` fırlatır |
 | Varsayılan mesajlar | çok dilli | Türkçe ve İngilizce; diğerleri `ILanguageManager` ile |
 | `ILanguageManager` | kültür tablolu sınıf | tek metot: `GetString(ruleKey, culture)` |
-| `ValidationFailure` | `Severity`, `CustomState` … içeren değiştirilebilir sınıf | değişmez record: `PropertyName`, `ErrorMessage`, `ErrorCode`, `AttemptedValue` |
+| `ValidationFailure` | `Severity`, `CustomState` … içeren değiştirilebilir sınıf | değişmez record: `PropertyName`, `ErrorMessage`, `ErrorCode`, `AttemptedValue`, `Severity` |
 | Gizli değerleri saklama | — | `OmitAttemptedValue()` |
 | Başka bir özellikle karşılaştırma (`Equal(x => x.Other)`) | hazır | `Must((x, v) => v == x.Other)` |
-| `WithMessage(x => …)`, `WithSeverity`, `WithState`, `OverridePropertyName` | hazır | yok |
+| `WithSeverity`, `OverridePropertyName`, `Custom` | hazır | aynı |
+| `WithMessage(x => …)`, `WithState` | hazır | yok |
+| T.C. kimlik no, VKN, IBAN | — | `TurkishIdentityNumber()`, `TurkishTaxNumber()`, `Iban()` |
 | Rule set'ler, `DependentRules`, `Transform`, `ClassLevelCascadeMode` | hazır | yok — `When`, `Include` ve `Cascade` kullanın |
 | Kural düzeyinde `When` / `Unless` | önceki tüm kontrollere uygulanır | aynı |
 

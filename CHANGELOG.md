@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## 0.2.0 — 2026-12-25
+
+### Added
+
+- Turkish identifiers: `TurkishIdentityNumber()` (T.C. kimlik no) and `TurkishTaxNumber()` (VKN) with check-digit validation.
+- `Iban()` (ISO 13616 mod-97; Turkish IBANs must have 26 characters) and `CreditCard()` (Luhn).
+- `Custom((value, context) => …)` with `ValidationContext<T>.AddFailure(…)` to report several failures from one rule.
+- `WithSeverity(Severity)` and `ValidationFailure.Severity` (`Error` by default).
+- `OverridePropertyName("…")` to change the path reported by a rule.
+
 ## 0.1.3 — 2026-12-25
 
 ### Changed

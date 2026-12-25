@@ -314,6 +314,136 @@ public static class RuleBuilderExtensions
         return builder.SetValidator(validator);
     }
 
+    /// <summary>
+    /// Runs <paramref name="action"/>, which reports any number of failures with <see cref="ValidationContext{T}.AddFailure(string)"/>.
+    /// The rule fails when at least one failure is added; the error code is <c>Custom</c> unless overridden.
+    /// </summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <typeparam name="TProperty">The property type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <param name="action">The check; gets the property value and the validation context.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, TProperty> Custom<T, TProperty>(this IRuleBuilder<T, TProperty> builder, Action<TProperty, ValidationContext<T>> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return Add(builder, "Custom", (ctx, v) =>
+        {
+            action(v, ctx);
+            return true;
+        });
+    }
+
+    /// <summary>Fails unless the string is a card number that passes the Luhn check (13–19 digits; spaces and dashes are ignored).</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, string?> CreditCard<T>(this IRuleBuilder<T, string?> builder) =>
+        Add(builder, "CreditCard", static (_, v) =>
+        {
+            if (v is null) return true;
+            var digits = v.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+            if (digits.Length is < 13 or > 19 || !digits.All(char.IsAsciiDigit)) return false;
+            var sum = 0;
+            for (var i = 0; i < digits.Length; i++)
+            {
+                var d = digits[digits.Length - 1 - i] - '0';
+                if (i % 2 == 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+                sum += d;
+            }
+            return sum % 10 == 0;
+        });
+
+    /// <summary>
+    /// Fails unless the string is an IBAN with a valid ISO 13616 (mod 97) check; Turkish (<c>TR</c>) IBANs must have 26 characters.
+    /// Spaces are ignored and lowercase letters are accepted.
+    /// </summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, string?> Iban<T>(this IRuleBuilder<T, string?> builder) =>
+        Add(builder, "Iban", static (_, v) =>
+        {
+            if (v is null) return true;
+            var iban = v.Replace(" ", "", StringComparison.Ordinal).ToUpperInvariant();
+            if (iban.Length is < 15 or > 34 || !char.IsAsciiLetterUpper(iban[0]) || !char.IsAsciiLetterUpper(iban[1])
+                || !char.IsAsciiDigit(iban[2]) || !char.IsAsciiDigit(iban[3]) || !iban.All(char.IsAsciiLetterOrDigit))
+                return false;
+            if (iban.StartsWith("TR", StringComparison.Ordinal) && iban.Length != 26) return false;
+            var remainder = 0;
+            foreach (var c in iban[4..] + iban[..4])
+                remainder = char.IsAsciiDigit(c) ? (remainder * 10 + (c - '0')) % 97 : (remainder * 100 + (c - 'A' + 10)) % 97;
+            return remainder == 1;
+        });
+
+    /// <summary>Fails unless the string is a Turkish identity number (T.C. kimlik no): 11 digits, not starting with 0, with valid check digits.</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, string?> TurkishIdentityNumber<T>(this IRuleBuilder<T, string?> builder) =>
+        Add(builder, "TurkishIdentityNumber", static (_, v) =>
+        {
+            if (v is null) return true;
+            if (v.Length != 11 || v[0] == '0' || !v.All(char.IsAsciiDigit)) return false;
+            int D(int i) => v[i] - '0';
+            var odd = D(0) + D(2) + D(4) + D(6) + D(8);
+            var even = D(1) + D(3) + D(5) + D(7);
+            var tenth = ((odd * 7 - even) % 10 + 10) % 10;
+            var eleventh = (odd + even + tenth) % 10;
+            return D(9) == tenth && D(10) == eleventh;
+        });
+
+    /// <summary>Fails unless the string is a Turkish tax number (vergi kimlik no, VKN): 10 digits with a valid check digit.</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, string?> TurkishTaxNumber<T>(this IRuleBuilder<T, string?> builder) =>
+        Add(builder, "TurkishTaxNumber", static (_, v) =>
+        {
+            if (v is null) return true;
+            if (v.Length != 10 || !v.All(char.IsAsciiDigit)) return false;
+            var sum = 0;
+            for (var i = 0; i < 9; i++)
+            {
+                var tmp = (v[i] - '0' + 9 - i) % 10;
+                var weighted = tmp * (1 << (9 - i)) % 9;
+                sum += tmp != 0 && weighted == 0 ? 9 : weighted;
+            }
+            return (10 - sum % 10) % 10 == v[9] - '0';
+        });
+
+    /// <summary>Sets the severity of the last check's failures (<see cref="Severity.Error"/> by default).</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <typeparam name="TProperty">The property type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <param name="severity">The severity.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="builder"/> was not created by <c>RuleFor</c> / <c>RuleForEach</c>.</exception>
+    public static IRuleBuilderOptions<T, TProperty> WithSeverity<T, TProperty>(this IRuleBuilderOptions<T, TProperty> builder, Severity severity)
+    {
+        Options(builder).SetSeverity(severity);
+        return builder;
+    }
+
+    /// <summary>Replaces the property path of every failure of this rule, e.g. to match a DTO or form field name. <c>RuleForEach</c> rules add <c>[index]</c> to it.</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <typeparam name="TProperty">The property type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <param name="propertyName">The property path to report.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="builder"/> was not created by <c>RuleFor</c> / <c>RuleForEach</c>.</exception>
+    public static IRuleBuilderOptions<T, TProperty> OverridePropertyName<T, TProperty>(this IRuleBuilderOptions<T, TProperty> builder, string propertyName)
+    {
+        ArgumentNullException.ThrowIfNull(propertyName);
+        Options(builder).SetPropertyName(propertyName);
+        return builder;
+    }
+
+    private static IRuleOptions Options<T, TProperty>(IRuleBuilderOptions<T, TProperty> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        return builder as IRuleOptions ?? throw new NotSupportedException("This option needs a rule builder created by RuleFor or RuleForEach.");
+    }
+
     private static bool Fail<T>(ValidationContext<T> context, string name, object? value)
     {
         context.AppendArgument(name, value);

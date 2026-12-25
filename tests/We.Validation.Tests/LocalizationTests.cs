@@ -39,7 +39,7 @@ public class LocalizationTests
         var manager = new LanguageManager();
         string[] keys = ["NotNull", "Null", "NotEmpty", "Empty", "Equal", "NotEqual", "Length", "MinimumLength", "MaximumLength", "Matches",
             "EmailAddress", "GreaterThan", "GreaterThanOrEqualTo", "LessThan", "LessThanOrEqualTo", "InclusiveBetween", "ExclusiveBetween",
-            "PrecisionScale", "IsInEnum", "Must", "MustAsync"];
+            "PrecisionScale", "IsInEnum", "Must", "MustAsync", "CreditCard", "Iban", "TurkishIdentityNumber", "TurkishTaxNumber"];
         var tr = CultureInfo.GetCultureInfo("tr-TR");
         var en = CultureInfo.GetCultureInfo("en-US");
         foreach (var key in keys)

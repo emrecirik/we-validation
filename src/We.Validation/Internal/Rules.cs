@@ -40,6 +40,7 @@ internal sealed class Component<T, TProperty>
     public IValidator<TProperty>? Child { get; init; }
     public string? Message { get; set; }
     public string? ErrorCode { get; set; }
+    public Severity Severity { get; set; }
     public List<Func<T, bool>> Conditions { get; } = [];
 
     public bool IsAsync => Validator is IAsyncPropertyValidator<T, TProperty> || Child is IAsyncAware { HasAsyncRules: true };
@@ -50,7 +51,6 @@ internal sealed class PropertyRule<T, TProperty> : RuleBase<T>
     private readonly Validator<T> _owner;
     private readonly LambdaExpression _expression;
     private readonly MemberInfo? _member;
-    private readonly string _path;
     private readonly Func<T, TProperty>? _getter;
     private readonly Func<T, IEnumerable<TProperty>?>? _collectionGetter;
 
@@ -58,12 +58,13 @@ internal sealed class PropertyRule<T, TProperty> : RuleBase<T>
     {
         _owner = owner;
         _expression = expression;
-        (_path, _member) = ExpressionPath.Parse(expression);
+        (Path, _member) = ExpressionPath.Parse(expression);
         _getter = getter;
         _collectionGetter = collectionGetter;
     }
 
     public List<Component<T, TProperty>> Components { get; } = [];
+    public string Path { get; set; }
     public CascadeMode? Cascade { get; set; }
     public string? DisplayName { get; set; }
     public bool OmitAttemptedValue { get; set; }
@@ -75,14 +76,14 @@ internal sealed class PropertyRule<T, TProperty> : RuleBase<T>
         var instance = context.InstanceToValidate;
         if (_getter is not null)
         {
-            await RunComponents(context, _getter(instance), _path, useAsync, ct).ConfigureAwait(false);
+            await RunComponents(context, _getter(instance), Path, useAsync, ct).ConfigureAwait(false);
             return;
         }
         var items = _collectionGetter!(instance);
         if (items is null) return;
         var index = 0;
         foreach (var item in items)
-            await RunComponents(context, item, $"{_path}[{index++}]", useAsync, ct).ConfigureAwait(false);
+            await RunComponents(context, item, $"{Path}[{index++}]", useAsync, ct).ConfigureAwait(false);
     }
 
     private async ValueTask RunComponents(ValidationContext<T> context, TProperty value, string path, bool useAsync, CancellationToken ct)
@@ -101,7 +102,7 @@ internal sealed class PropertyRule<T, TProperty> : RuleBase<T>
                 {
                     context.Failures.Add(failure with
                     {
-                        PropertyName = Combine(path, failure.PropertyName),
+                        PropertyName = ExpressionPath.Combine(path, failure.PropertyName),
                         AttemptedValue = OmitAttemptedValue ? null : failure.AttemptedValue,
                     });
                 }
@@ -112,10 +113,28 @@ internal sealed class PropertyRule<T, TProperty> : RuleBase<T>
                 var validator = component.Validator!;
                 context.PropertyPath = path;
                 context.Arguments.Clear();
+                var before = context.Failures.Count;
                 valid = useAsync && validator is IAsyncPropertyValidator<T, TProperty> asyncValidator
                     ? await asyncValidator.IsValidAsync(context, value, ct).ConfigureAwait(false)
                     : validator.IsValid(context, value);
-                if (!valid) context.Failures.Add(CreateFailure(context, component, validator, value, path));
+                if (context.Failures.Count > before)
+                {
+                    // Failures added through ValidationContext.AddFailure (Custom) replace the default one.
+                    for (var i = before; i < context.Failures.Count; i++)
+                    {
+                        context.Failures[i] = context.Failures[i] with
+                        {
+                            ErrorCode = component.ErrorCode ?? validator.Name,
+                            AttemptedValue = OmitAttemptedValue ? null : value,
+                            Severity = component.Severity,
+                        };
+                    }
+                    valid = false;
+                }
+                else if (!valid)
+                {
+                    context.Failures.Add(CreateFailure(context, component, validator, value, path));
+                }
             }
             if (!valid && stop) break;
         }
@@ -132,14 +151,22 @@ internal sealed class PropertyRule<T, TProperty> : RuleBase<T>
         args["PropertyValue"] = value;
         args["PropertyPath"] = path;
         var template = component.Message ?? options.LanguageManager.GetString(validator.Name);
-        return new ValidationFailure(path, MessageFormatter.Format(template, args), component.ErrorCode ?? validator.Name, OmitAttemptedValue ? null : value);
+        return new ValidationFailure(path, MessageFormatter.Format(template, args), component.ErrorCode ?? validator.Name, OmitAttemptedValue ? null : value)
+        {
+            Severity = component.Severity,
+        };
     }
-
-    private static string Combine(string prefix, string name) =>
-        prefix.Length == 0 ? name : name.Length == 0 ? prefix : name[0] == '[' ? prefix + name : prefix + "." + name;
 }
 
-internal sealed class RuleBuilder<T, TProperty>(PropertyRule<T, TProperty> rule) : IRuleBuilderInitial<T, TProperty>, IRuleBuilderOptions<T, TProperty>
+// Options that do not depend on TProperty, so the extension methods work through a covariant IRuleBuilderOptions<T, object>.
+internal interface IRuleOptions
+{
+    void SetSeverity(Severity severity);
+
+    void SetPropertyName(string propertyName);
+}
+
+internal sealed class RuleBuilder<T, TProperty>(PropertyRule<T, TProperty> rule) : IRuleBuilderInitial<T, TProperty>, IRuleBuilderOptions<T, TProperty>, IRuleOptions
 {
     private Component<T, TProperty> Last => rule.Components.Count > 0
         ? rule.Components[^1]
@@ -203,6 +230,10 @@ internal sealed class RuleBuilder<T, TProperty>(PropertyRule<T, TProperty> rule)
         rule.OmitAttemptedValue = true;
         return this;
     }
+
+    public void SetSeverity(Severity severity) => Last.Severity = severity;
+
+    public void SetPropertyName(string propertyName) => rule.Path = propertyName;
 }
 
 internal sealed class PredicateValidator<T, TProperty>(string name, Func<ValidationContext<T>, TProperty, bool> predicate) : IPropertyValidator<T, TProperty>
@@ -242,6 +273,9 @@ internal static class ExpressionPath
         names.Reverse();
         return (string.Join(".", names), member);
     }
+
+    public static string Combine(string prefix, string name) =>
+        prefix.Length == 0 ? name : name.Length == 0 ? prefix : name[0] == '[' ? prefix + name : prefix + "." + name;
 
     private static Expression? Strip(Expression? node)
     {

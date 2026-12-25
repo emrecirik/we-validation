@@ -18,7 +18,10 @@ the API; [the differences](#migrating-from-fluentvalidation) fit in one table.
 ## Features
 
 - `RuleFor(x => x.Customer.Code)` / `RuleForEach(x => x.Lines)` with dotted and indexed paths
-- 20+ built-in rules, including `PrecisionScale` for `decimal(18,2)` columns and `IsInEnum` for `[Flags]`
+- 25+ built-in rules, including `PrecisionScale` for `decimal(18,2)` columns and `IsInEnum` for `[Flags]`
+- **Turkish identifiers built in:** `TurkishIdentityNumber()` (T.C. kimlik no), `TurkishTaxNumber()` (VKN) and
+  `Iban()` check the official check digits, not just the length
+- `Custom(...)` reports several failures from one rule; `WithSeverity(...)` marks warnings and info
 - Nested validators (`SetValidator`) and inline ones (`ChildRules`); a `null` child or collection is
   skipped, never a `NullReferenceException`
 - `When` / `Unless` per rule and around a block of rules, `Include`, cascade modes
@@ -168,15 +171,22 @@ The error code of every rule is its name. A `null` value passes most rules — p
 | `InclusiveBetween(from, to)` / `ExclusiveBetween(from, to)` | outside the range | `{From}` `{To}` | passes |
 | `PrecisionScale(precision, scale, ignoreTrailingZeros)` | more digits or decimals than `decimal(precision, scale)` holds | `{ExpectedPrecision}` `{ExpectedScale}` `{Digits}` `{ActualScale}` | passes |
 | `IsInEnum()` | not a defined member (or combination of members, for `[Flags]`) | | passes |
+| `CreditCard()` | not 13–19 digits passing the Luhn check (spaces and dashes ignored) | | passes |
+| `Iban()` | ISO 13616 mod-97 check fails; `TR` IBANs must have 26 characters (spaces ignored) | | passes |
+| `TurkishIdentityNumber()` | not 11 digits starting with 1–9 with valid T.C. kimlik no check digits | | passes |
+| `TurkishTaxNumber()` | not 10 digits with a valid VKN check digit | | passes |
 | `Must(v => …)` / `Must((x, v) => …)` | the predicate returns `false` | | your call |
 | `MustAsync((v, ct) => …)` / `MustAsync((x, v, ct) => …)` | the async predicate returns `false` | | your call |
 | `SetValidator(validator)` / `ChildRules(v => …)` | the nested validator fails (paths are prefixed) | | skipped |
+| `Custom((v, context) => …)` | the action calls `context.AddFailure(…)` (any number of times) | | your call |
 
 Every message also gets `{PropertyName}` (the display name), `{PropertyValue}` and `{PropertyPath}`.
 
 Modifiers: `WithMessage("…")`, `WithErrorCode("…")`, `WithName("…")`, `When(x => …)` /
 `Unless(x => …)` (they apply to every check before them in the rule), `Cascade(CascadeMode.Stop)`
-right after `RuleFor`, and `OmitAttemptedValue()`.
+right after `RuleFor`, `OmitAttemptedValue()`, `WithSeverity(Severity.Warning)` (for the last check;
+`ValidationFailure.Severity` is `Error` by default and every failure still makes the result invalid) and
+`OverridePropertyName("…")` (the path reported for the whole rule, e.g. a form field name).
 
 ## Custom rules
 
@@ -197,6 +207,17 @@ For a rule with its own message key and placeholders, implement `IPropertyValida
 (or `IAsyncPropertyValidator<T, TProperty>`) and add it with `rule.SetValidator(new MyRule())`; its
 `Name` is the error code and the message key, and `context.AppendArgument("Name", value)` fills a
 `{Name}` placeholder.
+
+For checks that report more than one failure, use `Custom`; `AddFailure("Quantity", "…")` reports a
+member of the current property (`Lines[2].Quantity`):
+
+```csharp
+RuleForEach(x => x.Lines).Custom((line, context) =>
+{
+    if (line.Quantity <= 0) context.AddFailure("Quantity", "Quantity must be positive.");
+    if (line.UnitPrice < 0) context.AddFailure("UnitPrice", "Unit price must not be negative.");
+});
+```
 
 ## Localization
 
@@ -238,10 +259,12 @@ Most validators move over by changing the base class and the `using`.
 | `Validate` with async rules | throws `AsyncValidatorInvokedSynchronouslyException` | throws `InvalidOperationException` |
 | Default messages | many languages | English and Turkish; others through `ILanguageManager` |
 | `ILanguageManager` | class with per-culture tables | one method: `GetString(ruleKey, culture)` |
-| `ValidationFailure` | mutable class with `Severity`, `CustomState` … | immutable record: `PropertyName`, `ErrorMessage`, `ErrorCode`, `AttemptedValue` |
+| `ValidationFailure` | mutable class with `Severity`, `CustomState` … | immutable record: `PropertyName`, `ErrorMessage`, `ErrorCode`, `AttemptedValue`, `Severity` |
 | Hiding secrets | — | `OmitAttemptedValue()` |
 | Comparing with another property (`Equal(x => x.Other)`) | built in | `Must((x, v) => v == x.Other)` |
-| `WithMessage(x => …)`, `WithSeverity`, `WithState`, `OverridePropertyName` | built in | not available |
+| `WithSeverity`, `OverridePropertyName`, `Custom` | built in | same |
+| `WithMessage(x => …)`, `WithState` | built in | not available |
+| T.C. kimlik no, VKN, IBAN | — | `TurkishIdentityNumber()`, `TurkishTaxNumber()`, `Iban()` |
 | Rule sets, `DependentRules`, `Transform`, `ClassLevelCascadeMode` | built in | not available — use `When`, `Include` and `Cascade` |
 | Rule-level `When` / `Unless` | apply to all preceding checks | same |
 
