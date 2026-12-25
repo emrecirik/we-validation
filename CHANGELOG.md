@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## 0.1.3 — 2026-12-25
+
+### Changed
+
+- README and sample use a neutral example customer name; no code changes.
+
 ## 0.1.2 — 2026-12-07
 
 ### Changed
