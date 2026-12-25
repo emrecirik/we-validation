@@ -74,7 +74,24 @@ public abstract class Validator<T> : IValidator<T>, IAsyncAware
         When(x => !predicate(x), rules);
     }
 
-    /// <summary>Runs every rule of <paramref name="other"/> as part of this validator.</summary>
+    /// <summary>
+    /// Puts the rules declared inside <paramref name="rules"/> into the named rule set. They run only when the rule set is selected with
+    /// <see cref="ValidatorExtensions.Validate{T}(IValidator{T}, T, Action{ValidationStrategy})"/>; a plain <c>Validate</c> runs only the
+    /// rules outside every rule set. <paramref name="ruleSetName"/> may list several names separated by commas.
+    /// </summary>
+    /// <param name="ruleSetName">The rule set name, e.g. <c>Create</c>, or <c>Create,Update</c>.</param>
+    /// <param name="rules">Declares the rules of the rule set.</param>
+    protected void RuleSet(string ruleSetName, Action rules)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ruleSetName);
+        ArgumentNullException.ThrowIfNull(rules);
+        var names = ruleSetName.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var start = _rules.Count;
+        rules();
+        for (var i = start; i < _rules.Count; i++) (_rules[i].RuleSets ??= []).AddRange(names);
+    }
+
+    /// <summary>Runs every rule of <paramref name="other"/> as part of this validator, with the same rule set selection.</summary>
     /// <param name="other">The validator to include.</param>
     protected void Include(IValidator<T> other)
     {
@@ -92,14 +109,14 @@ public abstract class Validator<T> : IValidator<T>, IAsyncAware
         if (((IAsyncAware)this).HasAsyncRules)
             throw new InvalidOperationException($"Validator '{GetType().Name}' contains asynchronous rules. Call ValidateAsync instead of Validate.");
         // Without asynchronous rules nothing awaits, so the ValueTask has already completed.
-        return ValidateCore(instance, false, default).GetAwaiter().GetResult();
+        return ValidateCore(instance, RuleSetSelector.Default, false, default).GetAwaiter().GetResult();
     }
 
     /// <inheritdoc />
     public Task<ValidationResult> ValidateAsync(T instance, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(instance);
-        return ValidateCore(instance, true, cancellationToken).AsTask();
+        return ValidateCore(instance, RuleSetSelector.Default, true, cancellationToken).AsTask();
     }
 
     /// <inheritdoc />
@@ -110,13 +127,21 @@ public abstract class Validator<T> : IValidator<T>, IAsyncAware
         _ => throw new ArgumentException($"Validator for '{typeof(T).Name}' cannot validate '{instance.GetType().Name}'.", nameof(instance)),
     };
 
-    private async ValueTask<ValidationResult> ValidateCore(T instance, bool useAsync, CancellationToken ct)
+    internal ValidationResult ValidateWith(T instance, RuleSetSelector selector)
     {
-        var context = new ValidationContext<T>(instance);
+        ArgumentNullException.ThrowIfNull(instance);
+        if (((IAsyncAware)this).HasAsyncRules)
+            throw new InvalidOperationException($"Validator '{GetType().Name}' contains asynchronous rules. Call ValidateAsync instead of Validate.");
+        return ValidateCore(instance, selector, false, default).GetAwaiter().GetResult();
+    }
+
+    internal async ValueTask<ValidationResult> ValidateCore(T instance, RuleSetSelector selector, bool useAsync, CancellationToken ct)
+    {
+        var context = new ValidationContext<T>(instance, selector);
         foreach (var rule in _rules)
         {
             ct.ThrowIfCancellationRequested();
-            if (rule.ShouldRun(instance)) await rule.RunAsync(context, useAsync, ct).ConfigureAwait(false);
+            if (selector.Matches(rule) && rule.ShouldRun(instance)) await rule.RunAsync(context, useAsync, ct).ConfigureAwait(false);
         }
         return new ValidationResult(context.Failures);
     }
@@ -140,6 +165,9 @@ public class InlineValidator<T> : Validator<T>
 
     /// <inheritdoc cref="Validator{T}.Include"/>
     public new void Include(IValidator<T> other) => base.Include(other);
+
+    /// <inheritdoc cref="Validator{T}.RuleSet"/>
+    public new void RuleSet(string ruleSetName, Action rules) => base.RuleSet(ruleSetName, rules);
 }
 
 /// <summary>Convenience methods for validators.</summary>
@@ -156,6 +184,46 @@ public static class ValidatorExtensions
         ArgumentNullException.ThrowIfNull(validator);
         var result = await validator.ValidateAsync(instance, ct).ConfigureAwait(false);
         if (!result.IsValid) throw new ValidationException(result.Errors);
+    }
+
+    /// <summary>Validates <paramref name="instance"/> with the rule sets chosen in <paramref name="options"/>, e.g. <c>o =&gt; o.IncludeRuleSets("Create")</c>.</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="validator">The validator; must derive from <see cref="Validator{T}"/>.</param>
+    /// <param name="instance">The object to validate.</param>
+    /// <param name="options">Chooses the rule sets.</param>
+    /// <returns>The validation result.</returns>
+    /// <exception cref="InvalidOperationException">The validator contains asynchronous rules; use <c>ValidateAsync</c>.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="validator"/> does not derive from <see cref="Validator{T}"/>.</exception>
+    public static ValidationResult Validate<T>(this IValidator<T> validator, T instance, Action<ValidationStrategy> options) =>
+        AsValidator(validator).ValidateWith(instance, Strategy(options));
+
+    /// <summary>Validates <paramref name="instance"/> asynchronously with the rule sets chosen in <paramref name="options"/>.</summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="validator">The validator; must derive from <see cref="Validator{T}"/>.</param>
+    /// <param name="instance">The object to validate.</param>
+    /// <param name="options">Chooses the rule sets.</param>
+    /// <param name="ct">Cancels the validation.</param>
+    /// <returns>The validation result.</returns>
+    /// <exception cref="NotSupportedException"><paramref name="validator"/> does not derive from <see cref="Validator{T}"/>.</exception>
+    public static Task<ValidationResult> ValidateAsync<T>(this IValidator<T> validator, T instance, Action<ValidationStrategy> options, CancellationToken ct = default)
+    {
+        var typed = AsValidator(validator);
+        ArgumentNullException.ThrowIfNull(instance);
+        return typed.ValidateCore(instance, Strategy(options), true, ct).AsTask();
+    }
+
+    private static Validator<T> AsValidator<T>(IValidator<T> validator)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        return validator as Validator<T> ?? throw new NotSupportedException($"Rule sets need a validator derived from Validator<T>; '{validator.GetType().Name}' is not.");
+    }
+
+    private static RuleSetSelector Strategy(Action<ValidationStrategy> options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var strategy = new ValidationStrategy();
+        options(strategy);
+        return strategy.ToSelector();
     }
 
     /// <summary>Validates <paramref name="instance"/> synchronously and throws <see cref="ValidationException"/> when it is invalid.</summary>

@@ -48,6 +48,49 @@ public sealed class ValidationException : Exception
     public IReadOnlyList<ValidationFailure> Errors { get; }
 }
 
+/// <summary>Chooses which rule sets a validation runs; see <see cref="ValidatorExtensions.Validate{T}(IValidator{T}, T, Action{ValidationStrategy})"/>.</summary>
+public sealed class ValidationStrategy
+{
+    /// <summary>The name that stands for the rules declared outside any <c>RuleSet</c>.</summary>
+    public const string DefaultRuleSet = "default";
+
+    private readonly List<string> _ruleSets = [];
+    private bool _includeDefault;
+    private bool _all;
+
+    internal ValidationStrategy()
+    {
+    }
+
+    /// <summary>Runs the rules of the named rule sets (case-insensitive). <c>"default"</c> adds the rules outside any rule set.</summary>
+    /// <param name="ruleSets">The rule set names.</param>
+    /// <returns>This strategy.</returns>
+    public ValidationStrategy IncludeRuleSets(params string[] ruleSets)
+    {
+        ArgumentNullException.ThrowIfNull(ruleSets);
+        _ruleSets.AddRange(ruleSets);
+        return this;
+    }
+
+    /// <summary>Also runs the rules declared outside any rule set.</summary>
+    /// <returns>This strategy.</returns>
+    public ValidationStrategy IncludeRulesNotInRuleSet()
+    {
+        _includeDefault = true;
+        return this;
+    }
+
+    /// <summary>Runs every rule, in or out of a rule set.</summary>
+    /// <returns>This strategy.</returns>
+    public ValidationStrategy IncludeAllRuleSets()
+    {
+        _all = true;
+        return this;
+    }
+
+    internal Internal.RuleSetSelector ToSelector() => new(_ruleSets, _includeDefault, _all);
+}
+
 /// <summary>State of one validation run, passed to <see cref="IPropertyValidator{T, TProperty}"/>.</summary>
 /// <typeparam name="T">The validated type.</typeparam>
 public sealed class ValidationContext<T>
@@ -55,7 +98,13 @@ public sealed class ValidationContext<T>
     internal readonly Dictionary<string, object?> Arguments = new(StringComparer.Ordinal);
     internal readonly List<ValidationFailure> Failures = [];
 
-    internal ValidationContext(T instance) => InstanceToValidate = instance;
+    internal ValidationContext(T instance, Internal.RuleSetSelector selector)
+    {
+        InstanceToValidate = instance;
+        Selector = selector;
+    }
+
+    internal Internal.RuleSetSelector Selector { get; }
 
     /// <summary>The object being validated.</summary>
     public T InstanceToValidate { get; }

@@ -19,8 +19,10 @@ API'yi de biliyorsunuz; [farklar](#fluentvalidationdan-geçiş) tek bir tabloya 
 
 - `RuleFor(x => x.Customer.Code)` / `RuleForEach(x => x.Lines)`, noktalı ve indeksli yollarla
 - 25'ten fazla hazır kural; `decimal(18,2)` kolonları için `PrecisionScale`, `[Flags]` destekli `IsInEnum`
-- **Türkiye'ye özel kurallar hazır:** `TurkishIdentityNumber()` (T.C. kimlik no), `TurkishTaxNumber()` (VKN) ve
-  `Iban()` yalnız uzunluğa değil resmi kontrol hanelerine bakar
+- **Türkiye'ye özel kurallar hazır:** `TurkishIdentityNumber()` (T.C. kimlik no), `TurkishTaxNumber()` (VKN),
+  `TurkishTaxOrIdentityNumber()` (faturadaki gibi ikisinden biri) ve `Iban()` yalnız uzunluğa değil resmi kontrol
+  hanelerine bakar; `TurkishPhoneNumber()` `0532…`, `+90 532…` ve sabit hatları kabul eder
+- Kural setleri: `RuleSet("Create", …)` ve `Validate(x, o => o.IncludeRuleSets("Create"))`
 - `Custom(...)` tek kuraldan birden çok hata bildirir; `WithSeverity(...)` uyarı ve bilgi seviyesi verir
 - İç içe doğrulayıcılar (`SetValidator`) ve satır içi kurallar (`ChildRules`); `null` alt nesne ya da
   koleksiyon atlanır, asla `NullReferenceException` olmaz
@@ -175,6 +177,8 @@ Her kuralın hata kodu kendi adıdır. Kuralların çoğu `null` değeri geçerl
 | `Iban()` | ISO 13616 mod-97 kontrolü tutmuyor; `TR` IBAN'ları 26 karakter olmalı (boşluklar yok sayılır) | | geçer |
 | `TurkishIdentityNumber()` | 1–9 ile başlayan, kontrol haneleri doğru 11 haneli T.C. kimlik no değil | | geçer |
 | `TurkishTaxNumber()` | kontrol hanesi doğru 10 haneli VKN değil | | geçer |
+| `TurkishTaxOrIdentityNumber()` | ne geçerli bir VKN ne geçerli bir T.C. kimlik no | | geçer |
+| `TurkishPhoneNumber(mobileOnly = false)` | isteğe bağlı `0`, `90` ya da `+90` önekinden sonra 2–5 veya 8 ile başlayan 10 hane değil (`mobileOnly` ile yalnız 5); boşluk, tire ve parantez yok sayılır | | geçer |
 | `Must(v => …)` / `Must((x, v) => …)` | koşul `false` döner | | size kalmış |
 | `MustAsync((v, ct) => …)` / `MustAsync((x, v, ct) => …)` | asenkron koşul `false` döner | | size kalmış |
 | `SetValidator(validator)` / `ChildRules(v => …)` | iç doğrulayıcı hata verir (yollar önek alır) | | atlanır |
@@ -187,6 +191,31 @@ Değiştiriciler: `WithMessage("…")`, `WithErrorCode("…")`, `WithName("…")
 `Cascade(CascadeMode.Stop)`, `OmitAttemptedValue()`, `WithSeverity(Severity.Warning)` (son kontrol için;
 `ValidationFailure.Severity` varsayılan olarak `Error`'dır ve her hata sonucu yine geçersiz yapar) ve
 `OverridePropertyName("…")` (kuralın tamamı için bildirilen yol, örn. form alanı adı).
+
+## Kural setleri
+
+`RuleSet` içinde tanımlanan kurallar yalnız o set seçildiğinde çalışır; düz `Validate` yalnız hiçbir sete ait
+olmayan kuralları çalıştırır. Birden çok ad `"Create,Update"` biçiminde verilebilir.
+
+```csharp
+public sealed class CustomerValidator : Validator<Customer>
+{
+    public CustomerValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty();
+        RuleSet("Create", () => RuleFor(x => x.TaxNumber).NotEmpty().TurkishTaxOrIdentityNumber());
+    }
+}
+
+validator.Validate(customer);                                                       // yalnız Name
+validator.Validate(customer, o => o.IncludeRuleSets("Create"));                     // yalnız TaxNumber
+validator.Validate(customer, o => o.IncludeRuleSets("Create").IncludeRulesNotInRuleSet()); // ikisi de
+await validator.ValidateAsync(customer, o => o.IncludeAllRuleSets(), ct);           // hepsi
+```
+
+Set adlarında büyük/küçük harf fark etmez; `"default"` hiçbir sete ait olmayan kuralları temsil eder. `Include`
+edilen doğrulayıcılar aynı seçimi kullanır; iç doğrulayıcılar (`SetValidator`, `ChildRules`) kendi varsayılan
+kurallarını çalıştırır.
 
 ## Özel kurallar
 
@@ -264,8 +293,9 @@ assembly'yi iki kez taramak yeni kayıt eklemez.
 | Başka bir özellikle karşılaştırma (`Equal(x => x.Other)`) | hazır | `Must((x, v) => v == x.Other)` |
 | `WithSeverity`, `OverridePropertyName`, `Custom` | hazır | aynı |
 | `WithMessage(x => …)`, `WithState` | hazır | yok |
-| T.C. kimlik no, VKN, IBAN | — | `TurkishIdentityNumber()`, `TurkishTaxNumber()`, `Iban()` |
-| Rule set'ler, `DependentRules`, `Transform`, `ClassLevelCascadeMode` | hazır | yok — `When`, `Include` ve `Cascade` kullanın |
+| T.C. kimlik no, VKN, IBAN, telefon | — | `TurkishIdentityNumber()`, `TurkishTaxNumber()`, `TurkishTaxOrIdentityNumber()`, `Iban()`, `TurkishPhoneNumber()` |
+| Rule set'ler | `Validate(x, o => o.IncludeRuleSets("A"))` | aynı; iç doğrulayıcılar varsayılan kurallarını çalıştırır |
+| `DependentRules`, `Transform`, `ClassLevelCascadeMode` | hazır | yok — `When`, `Include` ve `Cascade` kullanın |
 | Kural düzeyinde `When` / `Unless` | önceki tüm kontrollere uygulanır | aynı |
 
 ## Katkı

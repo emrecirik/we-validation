@@ -19,8 +19,10 @@ the API; [the differences](#migrating-from-fluentvalidation) fit in one table.
 
 - `RuleFor(x => x.Customer.Code)` / `RuleForEach(x => x.Lines)` with dotted and indexed paths
 - 25+ built-in rules, including `PrecisionScale` for `decimal(18,2)` columns and `IsInEnum` for `[Flags]`
-- **Turkish identifiers built in:** `TurkishIdentityNumber()` (T.C. kimlik no), `TurkishTaxNumber()` (VKN) and
-  `Iban()` check the official check digits, not just the length
+- **Turkish identifiers built in:** `TurkishIdentityNumber()` (T.C. kimlik no), `TurkishTaxNumber()` (VKN),
+  `TurkishTaxOrIdentityNumber()` (either, as on an invoice) and `Iban()` check the official check digits, not just the
+  length; `TurkishPhoneNumber()` accepts `0532…`, `+90 532…` and landlines
+- Rule sets: `RuleSet("Create", …)` and `Validate(x, o => o.IncludeRuleSets("Create"))`
 - `Custom(...)` reports several failures from one rule; `WithSeverity(...)` marks warnings and info
 - Nested validators (`SetValidator`) and inline ones (`ChildRules`); a `null` child or collection is
   skipped, never a `NullReferenceException`
@@ -175,6 +177,8 @@ The error code of every rule is its name. A `null` value passes most rules — p
 | `Iban()` | ISO 13616 mod-97 check fails; `TR` IBANs must have 26 characters (spaces ignored) | | passes |
 | `TurkishIdentityNumber()` | not 11 digits starting with 1–9 with valid T.C. kimlik no check digits | | passes |
 | `TurkishTaxNumber()` | not 10 digits with a valid VKN check digit | | passes |
+| `TurkishTaxOrIdentityNumber()` | neither a valid VKN nor a valid T.C. kimlik no | | passes |
+| `TurkishPhoneNumber(mobileOnly = false)` | not 10 national digits starting with 2–5 or 8 (5 with `mobileOnly`), after an optional `0`, `90` or `+90`; spaces, dashes and parentheses ignored | | passes |
 | `Must(v => …)` / `Must((x, v) => …)` | the predicate returns `false` | | your call |
 | `MustAsync((v, ct) => …)` / `MustAsync((x, v, ct) => …)` | the async predicate returns `false` | | your call |
 | `SetValidator(validator)` / `ChildRules(v => …)` | the nested validator fails (paths are prefixed) | | skipped |
@@ -187,6 +191,30 @@ Modifiers: `WithMessage("…")`, `WithErrorCode("…")`, `WithName("…")`, `Whe
 right after `RuleFor`, `OmitAttemptedValue()`, `WithSeverity(Severity.Warning)` (for the last check;
 `ValidationFailure.Severity` is `Error` by default and every failure still makes the result invalid) and
 `OverridePropertyName("…")` (the path reported for the whole rule, e.g. a form field name).
+
+## Rule sets
+
+Rules declared inside `RuleSet` run only when their rule set is selected; a plain `Validate` runs only the
+rules outside every rule set. Several names can be given as `"Create,Update"`.
+
+```csharp
+public sealed class CustomerValidator : Validator<Customer>
+{
+    public CustomerValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty();
+        RuleSet("Create", () => RuleFor(x => x.TaxNumber).NotEmpty().TurkishTaxOrIdentityNumber());
+    }
+}
+
+validator.Validate(customer);                                                       // Name only
+validator.Validate(customer, o => o.IncludeRuleSets("Create"));                     // TaxNumber only
+validator.Validate(customer, o => o.IncludeRuleSets("Create").IncludeRulesNotInRuleSet()); // both
+await validator.ValidateAsync(customer, o => o.IncludeAllRuleSets(), ct);           // everything
+```
+
+Rule set names are case-insensitive, and `"default"` stands for the rules outside any rule set. `Include`d
+validators use the same selection; nested validators (`SetValidator`, `ChildRules`) run their default rules.
 
 ## Custom rules
 
@@ -264,8 +292,9 @@ Most validators move over by changing the base class and the `using`.
 | Comparing with another property (`Equal(x => x.Other)`) | built in | `Must((x, v) => v == x.Other)` |
 | `WithSeverity`, `OverridePropertyName`, `Custom` | built in | same |
 | `WithMessage(x => …)`, `WithState` | built in | not available |
-| T.C. kimlik no, VKN, IBAN | — | `TurkishIdentityNumber()`, `TurkishTaxNumber()`, `Iban()` |
-| Rule sets, `DependentRules`, `Transform`, `ClassLevelCascadeMode` | built in | not available — use `When`, `Include` and `Cascade` |
+| T.C. kimlik no, VKN, IBAN, phone | — | `TurkishIdentityNumber()`, `TurkishTaxNumber()`, `TurkishTaxOrIdentityNumber()`, `Iban()`, `TurkishPhoneNumber()` |
+| Rule sets | `Validate(x, o => o.IncludeRuleSets("A"))` | same; nested validators run their default rules |
+| `DependentRules`, `Transform`, `ClassLevelCascadeMode` | built in | not available — use `When`, `Include` and `Cascade` |
 | Rule-level `When` / `Unless` | apply to all preceding checks | same |
 
 ## Contributing

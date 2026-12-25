@@ -10,9 +10,32 @@ internal interface IAsyncAware
     bool HasAsyncRules { get; }
 }
 
+internal sealed class RuleSetSelector
+{
+    public static readonly RuleSetSelector Default = new([], includeDefault: true, all: false);
+
+    private readonly HashSet<string> _ruleSets;
+    private readonly bool _includeDefault;
+    private readonly bool _all;
+
+    public RuleSetSelector(IEnumerable<string> ruleSets, bool includeDefault, bool all)
+    {
+        _ruleSets = new HashSet<string>(ruleSets, StringComparer.OrdinalIgnoreCase);
+        _includeDefault = _ruleSets.Remove(ValidationStrategy.DefaultRuleSet) || includeDefault;
+        _all = all;
+    }
+
+    // Include rules outside any rule set always run; they pass the selection on to the included validator.
+    public bool Matches<T>(RuleBase<T> rule) => rule.RuleSets is null
+        ? _includeDefault || _all || rule is IncludeRule<T>
+        : _all || rule.RuleSets.Exists(_ruleSets.Contains);
+}
+
 internal abstract class RuleBase<T>
 {
     public List<Func<T, bool>> Conditions { get; } = [];
+
+    public List<string>? RuleSets { get; set; }
 
     public abstract bool IsAsync { get; }
 
@@ -27,9 +50,11 @@ internal sealed class IncludeRule<T>(IValidator<T> validator) : RuleBase<T>
 
     public override async ValueTask RunAsync(ValidationContext<T> context, bool useAsync, CancellationToken ct)
     {
-        var result = useAsync
-            ? await validator.ValidateAsync(context.InstanceToValidate, ct).ConfigureAwait(false)
-            : validator.Validate(context.InstanceToValidate);
+        var result = validator is Validator<T> typed
+            ? await typed.ValidateCore(context.InstanceToValidate, context.Selector, useAsync, ct).ConfigureAwait(false)
+            : useAsync
+                ? await validator.ValidateAsync(context.InstanceToValidate, ct).ConfigureAwait(false)
+                : validator.Validate(context.InstanceToValidate);
         context.Failures.AddRange(result.Errors);
     }
 }

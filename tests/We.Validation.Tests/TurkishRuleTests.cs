@@ -30,6 +30,33 @@ public class TurkishRuleTests
     public void TurkishTaxNumber(string? value, bool expected) => Assert.Equal(expected, Valid(v => v.RuleFor(x => x.Name).TurkishTaxNumber(), value));
 
     [Theory]
+    [InlineData("1234567890", true)]
+    [InlineData("10000000146", true)]
+    [InlineData(null, true)]
+    [InlineData("1234567891", false)]
+    [InlineData("10000000147", false)]
+    [InlineData("123456789012", false)]
+    public void TurkishTaxOrIdentityNumber(string? value, bool expected) =>
+        Assert.Equal(expected, Valid(v => v.RuleFor(x => x.Name).TurkishTaxOrIdentityNumber(), value));
+
+    [Theory]
+    [InlineData("5321234567", false, true)]
+    [InlineData("0532 123 45 67", false, true)]
+    [InlineData("+90 (532) 123-45-67", false, true)]
+    [InlineData("905321234567", false, true)]
+    [InlineData("0212 123 45 67", false, true)]
+    [InlineData("0850 123 45 67", false, true)]
+    [InlineData(null, false, true)]
+    [InlineData("0212 123 45 67", true, false)]
+    [InlineData("0532 123 45 67", true, true)]
+    [InlineData("0132 123 45 67", false, false)] // no area code starts with 1
+    [InlineData("0532 123 45 6", false, false)]
+    [InlineData("0532 123 45 6x", false, false)]
+    [InlineData("+1 532 123 45 67", false, false)]
+    public void TurkishPhoneNumber(string? value, bool mobileOnly, bool expected) =>
+        Assert.Equal(expected, Valid(v => v.RuleFor(x => x.Name).TurkishPhoneNumber(mobileOnly), value));
+
+    [Theory]
     [InlineData("TR330006100519786457841326", true)]
     [InlineData("TR33 0006 1005 1978 6457 8413 26", true)]
     [InlineData("tr330006100519786457841326", true)]
@@ -62,6 +89,8 @@ public class TurkishRuleTests
         Assert.Equal("'TCKN' geçerli bir T.C. kimlik numarası değil.", failure.ErrorMessage);
         Assert.Equal("TurkishTaxNumber", Run(v => v.RuleFor(x => x.Name).TurkishTaxNumber(), new Person { Name = "1" }).Single().ErrorCode);
         Assert.Equal("Iban", Run(v => v.RuleFor(x => x.Name).Iban(), new Person { Name = "1" }).Single().ErrorCode);
+        Assert.Equal("TurkishTaxOrIdentityNumber", Run(v => v.RuleFor(x => x.Name).TurkishTaxOrIdentityNumber(), new Person { Name = "1" }).Single().ErrorCode);
+        Assert.Equal("TurkishPhoneNumber", Run(v => v.RuleFor(x => x.Name).TurkishPhoneNumber(), new Person { Name = "1" }).Single().ErrorCode);
         Assert.Equal("CreditCard", Run(v => v.RuleFor(x => x.Name).CreditCard(), new Person { Name = "1" }).Single().ErrorCode);
     }
 }

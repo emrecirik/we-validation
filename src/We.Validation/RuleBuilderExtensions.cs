@@ -380,35 +380,42 @@ public static class RuleBuilderExtensions
     /// <param name="builder">The rule builder.</param>
     /// <returns>Options for the check.</returns>
     public static IRuleBuilderOptions<T, string?> TurkishIdentityNumber<T>(this IRuleBuilder<T, string?> builder) =>
-        Add(builder, "TurkishIdentityNumber", static (_, v) =>
-        {
-            if (v is null) return true;
-            if (v.Length != 11 || v[0] == '0' || !v.All(char.IsAsciiDigit)) return false;
-            int D(int i) => v[i] - '0';
-            var odd = D(0) + D(2) + D(4) + D(6) + D(8);
-            var even = D(1) + D(3) + D(5) + D(7);
-            var tenth = ((odd * 7 - even) % 10 + 10) % 10;
-            var eleventh = (odd + even + tenth) % 10;
-            return D(9) == tenth && D(10) == eleventh;
-        });
+        Add(builder, "TurkishIdentityNumber", static (_, v) => v is null || IsTurkishIdentityNumber(v));
 
     /// <summary>Fails unless the string is a Turkish tax number (vergi kimlik no, VKN): 10 digits with a valid check digit.</summary>
     /// <typeparam name="T">The validated type.</typeparam>
     /// <param name="builder">The rule builder.</param>
     /// <returns>Options for the check.</returns>
     public static IRuleBuilderOptions<T, string?> TurkishTaxNumber<T>(this IRuleBuilder<T, string?> builder) =>
-        Add(builder, "TurkishTaxNumber", static (_, v) =>
+        Add(builder, "TurkishTaxNumber", static (_, v) => v is null || IsTurkishTaxNumber(v));
+
+    /// <summary>
+    /// Fails unless the string is a valid Turkish tax number (10 digits, VKN) or identity number (11 digits, T.C. kimlik no) —
+    /// the number an invoice needs for a company or a person.
+    /// </summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, string?> TurkishTaxOrIdentityNumber<T>(this IRuleBuilder<T, string?> builder) =>
+        Add(builder, "TurkishTaxOrIdentityNumber", static (_, v) => v is null || IsTurkishTaxNumber(v) || IsTurkishIdentityNumber(v));
+
+    /// <summary>
+    /// Fails unless the string is a Turkish phone number: 10 national digits starting with 2, 3, 4, 5 or 8 (5 only when
+    /// <paramref name="mobileOnly"/>), optionally prefixed with <c>0</c>, <c>90</c> or <c>+90</c>. Spaces, dashes and parentheses are ignored.
+    /// </summary>
+    /// <typeparam name="T">The validated type.</typeparam>
+    /// <param name="builder">The rule builder.</param>
+    /// <param name="mobileOnly">When <see langword="true"/>, only mobile numbers (5xx) pass.</param>
+    /// <returns>Options for the check.</returns>
+    public static IRuleBuilderOptions<T, string?> TurkishPhoneNumber<T>(this IRuleBuilder<T, string?> builder, bool mobileOnly = false) =>
+        Add(builder, "TurkishPhoneNumber", (_, v) =>
         {
             if (v is null) return true;
-            if (v.Length != 10 || !v.All(char.IsAsciiDigit)) return false;
-            var sum = 0;
-            for (var i = 0; i < 9; i++)
-            {
-                var tmp = (v[i] - '0' + 9 - i) % 10;
-                var weighted = tmp * (1 << (9 - i)) % 9;
-                sum += tmp != 0 && weighted == 0 ? 9 : weighted;
-            }
-            return (10 - sum % 10) % 10 == v[9] - '0';
+            var digits = string.Concat(v.Where(c => c is not (' ' or '-' or '(' or ')')));
+            if (digits.StartsWith("+90", StringComparison.Ordinal)) digits = digits[3..];
+            else if (digits.Length == 12 && digits.StartsWith("90", StringComparison.Ordinal)) digits = digits[2..];
+            else if (digits.Length == 11 && digits[0] == '0') digits = digits[1..];
+            return digits.Length == 10 && digits.All(char.IsAsciiDigit) && (mobileOnly ? digits[0] == '5' : digits[0] is '2' or '3' or '4' or '5' or '8');
         });
 
     /// <summary>Sets the severity of the last check's failures (<see cref="Severity.Error"/> by default).</summary>
@@ -442,6 +449,30 @@ public static class RuleBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         return builder as IRuleOptions ?? throw new NotSupportedException("This option needs a rule builder created by RuleFor or RuleForEach.");
+    }
+
+    private static bool IsTurkishIdentityNumber(string v)
+    {
+        if (v.Length != 11 || v[0] == '0' || !v.All(char.IsAsciiDigit)) return false;
+        int D(int i) => v[i] - '0';
+        var odd = D(0) + D(2) + D(4) + D(6) + D(8);
+        var even = D(1) + D(3) + D(5) + D(7);
+        var tenth = ((odd * 7 - even) % 10 + 10) % 10;
+        var eleventh = (odd + even + tenth) % 10;
+        return D(9) == tenth && D(10) == eleventh;
+    }
+
+    private static bool IsTurkishTaxNumber(string v)
+    {
+        if (v.Length != 10 || !v.All(char.IsAsciiDigit)) return false;
+        var sum = 0;
+        for (var i = 0; i < 9; i++)
+        {
+            var tmp = (v[i] - '0' + 9 - i) % 10;
+            var weighted = tmp * (1 << (9 - i)) % 9;
+            sum += tmp != 0 && weighted == 0 ? 9 : weighted;
+        }
+        return (10 - sum % 10) % 10 == v[9] - '0';
     }
 
     private static bool Fail<T>(ValidationContext<T> context, string name, object? value)

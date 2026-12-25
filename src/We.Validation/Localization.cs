@@ -81,6 +81,8 @@ public sealed class LanguageManager : ILanguageManager
         ["Iban"] = "'{PropertyName}' is not a valid IBAN.",
         ["TurkishIdentityNumber"] = "'{PropertyName}' is not a valid Turkish identity number.",
         ["TurkishTaxNumber"] = "'{PropertyName}' is not a valid Turkish tax number.",
+        ["TurkishTaxOrIdentityNumber"] = "'{PropertyName}' is not a valid Turkish tax number or identity number.",
+        ["TurkishPhoneNumber"] = "'{PropertyName}' is not a valid Turkish phone number.",
     };
 
     private static readonly Dictionary<string, string> Turkish = new(StringComparer.Ordinal)
@@ -110,6 +112,8 @@ public sealed class LanguageManager : ILanguageManager
         ["Iban"] = "'{PropertyName}' geçerli bir IBAN değil.",
         ["TurkishIdentityNumber"] = "'{PropertyName}' geçerli bir T.C. kimlik numarası değil.",
         ["TurkishTaxNumber"] = "'{PropertyName}' geçerli bir vergi kimlik numarası değil.",
+        ["TurkishTaxOrIdentityNumber"] = "'{PropertyName}' geçerli bir vergi kimlik numarası ya da T.C. kimlik numarası değil.",
+        ["TurkishPhoneNumber"] = "'{PropertyName}' geçerli bir telefon numarası değil.",
     };
 
     /// <inheritdoc />

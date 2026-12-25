@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## 0.3.0 — 2026-12-25
+
+### Added
+
+- Rule sets: `RuleSet("Create", () => …)` in validators, selected with `validator.Validate(x, o => o.IncludeRuleSets("Create"))` /
+  `ValidateAsync(x, o => …, ct)`; `IncludeRulesNotInRuleSet()`, `IncludeAllRuleSets()` and the `"default"` name. A plain
+  `Validate` runs only the rules outside every rule set; `Include`d validators use the same selection.
+- `TurkishTaxOrIdentityNumber()`: a valid VKN or T.C. kimlik no, as required on an invoice.
+- `TurkishPhoneNumber(mobileOnly)`: Turkish landline and mobile numbers with an optional `0`, `90` or `+90` prefix.
+
 ## 0.2.0 — 2026-12-25
 
 ### Added
